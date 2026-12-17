@@ -383,7 +383,7 @@
         "id": "f5",
         "number": "05",
         "title": "Market & Feasibility",
-        "tier": "mixed",
+        "tier": "locked",
         "drive_url": "https://drive.google.com/drive/folders/1mrlt8PeV4whaVNMk931Jz8WM4uMumxFt",
         "documents": []
       },
@@ -399,7 +399,7 @@
         "id": "f7",
         "number": "07",
         "title": "Team & Partners",
-        "tier": "open",
+        "tier": "locked",
         "drive_url": "https://drive.google.com/drive/folders/1d2PfchPYaCfrHUPByhmN7PpyscUkUaj3",
         "documents": []
       }

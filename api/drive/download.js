@@ -53,16 +53,32 @@ module.exports = async (req, res) => {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
-  const { fileId, tier } = req.query;
+  const { fileId } = req.query;
 
   if (!fileId) {
     return res.status(400).json({ error: 'Missing fileId' });
   }
 
-  // `tier` from the client is only a hint for already-open files. For anything else,
-  // access must be independently confirmed against access_requests — never trust the
-  // client-supplied tier to decide whether a locked file gets served.
-  if (tier !== 'open') {
+  // Access is decided server-side only. The client-supplied tier is ignored.
+  // A file is open only if it sits inside the AXD Overview folder (any depth);
+  // everything else needs an approved row in access_requests.
+  const OPEN_FOLDER_IDS = ['1EqbFWHvnTcEDOz8m9n_UPC0RvbimIJHM'];
+  async function isInsideOpenFolder(id) {
+    let current = id;
+    for (let depth = 0; depth < 12 && current; depth++) {
+      if (OPEN_FOLDER_IDS.includes(current)) return true;
+      const r = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${current}?fields=parents`,
+        { headers: { Authorization: `Bearer ${accessToken}` } }
+      );
+      if (!r.ok) return false;
+      const j = await r.json();
+      current = j.parents && j.parents[0];
+    }
+    return false;
+  }
+
+  if (!(await isInsideOpenFolder(fileId))) {
     const { data: accessRows, error: accessError } = await supabase
       .from('access_requests')
       .select('status')
