@@ -43,7 +43,7 @@ Vercel's free tier caps a deployment at 12 serverless functions. The API is deli
 
 | File | Handles |
 |---|---|
-| `api/auth/[...action].js` | `/api/auth/login`, `logout`, `verify`, `exchange`, `setpassword`, `resetpassword`, `google/callback` |
+| `api/auth/[...action].js` | `/api/auth/login`, `logout`, `verify`, `exchange`, `verifyotp`, `setpassword`, `resetpassword`, `google/callback` |
 | `api/admin/[action].js` | `/api/admin/login`, `requests`, `approve`, `investors`, `invite`, `revoke` |
 | `api/drive/files.js` | List files in a Drive folder |
 | `api/drive/download.js` | Stream/redirect a file download |
@@ -94,12 +94,20 @@ Shows every request an investor has made to open a locked (or mixed-tier) docume
 ## 4. Investor Experience
 
 ### First login (invite flow)
-1. Investor receives an invite email from Supabase (subject/content is the Supabase default template unless customized in the Supabase dashboard under Authentication → Email Templates → Invite User — this has **not** been customized yet).
-2. Clicking the link lands them on `/investors/` with a token in the URL, which immediately redirects to `/investors/setup` carrying that token through.
+1. Investor receives an invite email from Supabase. The **Invite user** template (Supabase → Authentication → Email Templates) links to our own page: `{{ .SiteURL }}/investors/setup?token_hash={{ .TokenHash }}&type=invite`.
+2. The setup page shows a **Continue** button. Nothing is verified on page load; the one-time token is only used when the investor clicks Continue.
 3. They set a password (minimum 8 characters, confirmed twice) and are logged straight into the portal.
 
 ### Forgot password
-A "Forgot password?" link on the login page reveals an email field. Submitting it triggers Supabase to send a reset email (via the same `/investors/setup` page, using its `recovery` token type), where they set a new password and land in the portal — no admin involvement needed.
+A "Forgot password?" link on the login page reveals an email field. Submitting it triggers Supabase to send a reset email. The **Reset password** template links to `{{ .SiteURL }}/investors/setup?token_hash={{ .TokenHash }}&type=recovery`, and the same Continue → set password flow applies — no admin involvement needed.
+
+### Why the emailed link goes to our page, not Supabase's
+Corporate email security scanners often open every link in an email automatically. Supabase's default link (`…supabase.co/auth/v1/verify?...`) uses up its one-time token the moment it is opened, so a scanner could burn the token before the investor clicked (this happened to an investor on 15 Dec). Our link instead carries only the token hash to `/investors/setup`, and the page calls `/api/auth/verifyotp` (which runs Supabase `verifyOtp`) only when Continue is clicked, so a scanner just loading the page leaves the token intact.
+
+Things to know:
+- If an investor clicks Continue and then closes or refreshes the page before setting a password, the token is spent. Send a fresh invite with **Resend Invite** (or they can use Forgot password).
+- Both email templates must keep using the `token_hash` link format above. Reverting either to the default `{{ .ConfirmationURL }}` brings the scanner problem back. The Supabase **Site URL** must stay `https://misanpartners.com`, since `{{ .SiteURL }}` builds the link.
+- Links in emails sent before this change (using the old `#access_token=…` format) still work if they haven't been used yet.
 
 ### What they see
 - **Portal home:** a card per project (currently Arena X District and Galatians), each showing subsidiary, tagline, stage, headline stats, and funding progress.
@@ -153,8 +161,8 @@ All email is sent via **Resend**, from `notifications@misanpartners.com`.
 
 | Event | Recipient | Content |
 |---|---|---|
-| Invite / resend invite | Investor | Supabase's default invite email with a one-time setup link |
-| Password reset requested | Investor | Supabase's default reset email with a one-time link |
+| Invite / resend invite | Investor | Supabase invite email (custom template) with a one-time link to `/investors/setup` |
+| Password reset requested | Investor | Supabase reset email (custom template) with a one-time link to `/investors/setup` |
 | Document access request submitted | Chin (`c@misanpartners.com`) | Investor email, file/project name, link to admin panel |
 | Document access approved | Investor | Confirmation + link to log in and view the file |
 

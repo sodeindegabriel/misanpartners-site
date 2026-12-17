@@ -31,6 +31,10 @@
         <p class="gate-msg" style="margin-top:0">This link is invalid or has expired.</p>
         <p class="micro"><a href="./" style="color:rgba(255,255,255,.6)">Return to sign in</a></p>
       </div>
+      <div class="gate-form" id="continueState" style="display:none">
+        <p class="micro" style="margin:0 0 4px;text-align:left" id="continueIntro">Create your password</p>
+        <button type="button" class="enter" id="continueBtn">Continue</button>
+      </div>
       <form class="gate-form" id="setupForm" autocomplete="off" novalidate style="display:none">
         <p class="micro" style="margin:0 0 4px;text-align:left">Create your password</p>
         <label class="field">
@@ -77,23 +81,78 @@
         invalidEl.style.display = '';
       }
 
+      var continueEl = document.getElementById('continueState');
+      var continueBtn = document.getElementById('continueBtn');
+      var continueIntro = document.getElementById('continueIntro');
+
+      // Session tokens live only in memory on this page. They come either from
+      // /api/auth/verifyotp (new emailed link) or from the URL hash (legacy link).
+      var accessToken = null;
+      var refreshToken = null;
+
+      function showForm(){
+        continueEl.style.display = 'none';
+        formEl.style.display = '';
+      }
+
+      var query = new URLSearchParams(window.location.search);
+      var tokenHash = query.get('token_hash');
+      var queryType = query.get('type');
       var hash = window.location.hash;
-      if (!hash || hash.indexOf('access_token') === -1) {
+
+      if (tokenHash && (queryType === 'invite' || queryType === 'recovery')) {
+        // New flow: nothing is verified on page load. The one-time token is only
+        // spent when the investor clicks Continue, so email security scanners
+        // that merely fetch this URL can't use it up.
+        continueIntro.textContent = queryType === 'recovery' ? 'Reset your password' : 'Create your password';
+        continueEl.style.display = '';
+
+        continueBtn.addEventListener('click', function () {
+          var original = continueBtn.textContent;
+          continueBtn.disabled = true;
+          continueBtn.textContent = 'Verifying...';
+          msg.textContent = '';
+
+          fetch('/api/auth/verifyotp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token_hash: tokenHash, type: queryType }),
+          })
+            .then(function (res) {
+              return res.json().catch(function () { return {}; }).then(function (data) {
+                if (res.ok && data.access_token && data.refresh_token) {
+                  accessToken = data.access_token;
+                  refreshToken = data.refresh_token;
+                  showForm();
+                  return;
+                }
+                continueEl.style.display = 'none';
+                showInvalid();
+              });
+            })
+            .catch(function () {
+              continueBtn.disabled = false;
+              continueBtn.textContent = original;
+              msg.textContent = 'Could not verify this link. Please try again.';
+            });
+        });
+      } else if (hash && hash.indexOf('access_token') !== -1) {
+        // Legacy flow: tokens already in the URL hash from an older emailed link.
+        var params = new URLSearchParams(hash.substring(1));
+        var hashAccess = params.get('access_token');
+        var hashRefresh = params.get('refresh_token');
+        var hashType = params.get('type');
+
+        if (!hashAccess || !hashRefresh || (hashType !== 'invite' && hashType !== 'recovery' && hashType !== 'signup')) {
+          showInvalid();
+        } else {
+          accessToken = hashAccess;
+          refreshToken = hashRefresh;
+          showForm();
+        }
+      } else {
         showInvalid();
-        return;
       }
-
-      var params = new URLSearchParams(hash.substring(1));
-      var accessToken = params.get('access_token');
-      var refreshToken = params.get('refresh_token');
-      var type = params.get('type');
-
-      if (!accessToken || !refreshToken || (type !== 'invite' && type !== 'recovery' && type !== 'signup')) {
-        showInvalid();
-        return;
-      }
-
-      formEl.style.display = '';
 
       formEl.addEventListener('submit', function (e) {
         e.preventDefault();

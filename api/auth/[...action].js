@@ -135,6 +135,44 @@ async function handleExchange(req, res) {
   return res.status(200).json({ success: true });
 }
 
+// Exchanges a token_hash from our own invite/reset email link for a session.
+// This only runs when the investor clicks "Continue" on /investors/setup, so
+// email security scanners that merely fetch the link can't consume the
+// one-time token. Tokens are returned to the page (held in memory) and no
+// cookies are set here — cookies are still only set by /setpassword.
+async function handleVerifyOtp(req, res) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const { token_hash, type } = req.body || {};
+
+  if (
+    typeof token_hash !== 'string' || !token_hash || token_hash.length > 512 ||
+    (type !== 'invite' && type !== 'recovery')
+  ) {
+    return res.status(400).json({ error: 'Invalid link' });
+  }
+
+  // Throwaway client: the shared module-level client must never hold a user
+  // session, or later service-role calls on a warm instance would run as that user.
+  const otpClient = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+
+  const { data, error } = await otpClient.auth.verifyOtp({ token_hash, type });
+
+  if (error || !data || !data.session) {
+    return res.status(401).json({ error: 'This link is invalid or has expired.' });
+  }
+
+  return res.status(200).json({
+    access_token: data.session.access_token,
+    refresh_token: data.session.refresh_token,
+  });
+}
+
 async function handleSetPassword(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -233,6 +271,7 @@ const ROUTES = {
   logout: handleLogout,
   verify: handleVerify,
   exchange: handleExchange,
+  verifyotp: handleVerifyOtp,
   setpassword: handleSetPassword,
   resetpassword: handleResetPassword,
 };
